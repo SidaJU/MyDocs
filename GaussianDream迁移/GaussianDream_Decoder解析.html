@@ -1,0 +1,808 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<meta name="color-scheme" content="light">
+<title>GaussianDream Decoder 解析 · 从 256×2560 Token 到 3D Gaussian</title>
+<style>
+:root{
+  --ink:#202b3b; --muted:#647387; --line:#dfe5ee; --paper:#f5f6fa;
+  --blue:#355dd5; --blue-bg:#eff3ff;
+  --green:#0c8068; --green-bg:#eef9f4;
+  --orange:#96610c; --orange-bg:#fff7e7;
+  --purple:#7b49ae; --purple-bg:#f5effc;
+  --red:#a32d2d; --red-bg:#fcebeb;
+}
+*{box-sizing:border-box}
+html{scroll-behavior:smooth;scroll-padding-top:25px}
+body{margin:0;background:var(--paper);color:var(--ink);font:16px/1.82 "Segoe UI","Microsoft YaHei",sans-serif}
+a{color:var(--blue);text-underline-offset:3px}
+code,.mono{font-family:Consolas,"SFMono-Regular",monospace;font-size:.93em}
+code{color:#14213a;background:#e6ecf6;border:1px solid #cbd6e5;padding:1px 5px;border-radius:4px;font-weight:600;overflow-wrap:anywhere}
+button{font:inherit;background:#fff;color:var(--ink);border:1px solid #cfd8e5;border-radius:8px;padding:7px 12px;cursor:pointer}
+button:hover{background:var(--blue-bg);border-color:var(--blue)}
+button.on{background:var(--blue);color:#fff;border-color:var(--blue)}
+h1,h2,h3,h4{line-height:1.35;margin-top:0}
+h1{font-size:clamp(30px,4vw,46px);margin-bottom:14px}
+h2{font-size:27px;margin-bottom:18px}
+h3{font-size:20px;margin:26px 0 11px}
+h4{font-size:16px;margin-bottom:8px}
+p{margin:10px 0}
+ul,ol{padding-left:23px}li{margin:7px 0}
+.wrap{max-width:1200px;margin:auto;padding:24px 28px 70px}
+.top{display:flex;justify-content:space-between;align-items:center;gap:16px;margin-bottom:22px;font-size:13px;flex-wrap:wrap}
+.brand{font-weight:700;color:var(--muted);letter-spacing:.08em}
+.links{display:flex;gap:8px;flex-wrap:wrap}
+.toc{position:sticky;top:16px;align-self:start;background:#fff;border:1px solid var(--line);border-radius:14px;padding:16px 14px;font-size:13px;max-height:calc(100vh - 32px);overflow:auto}
+.toc a{display:block;padding:6px 8px;text-decoration:none;color:var(--muted);border-radius:6px}
+.toc a.active{background:var(--blue-bg);color:var(--blue);font-weight:700}
+.toc h2{font-size:12px;color:var(--muted);letter-spacing:.08em;margin:0 0 10px}
+.layout{display:grid;grid-template-columns:210px minmax(0,1fr);gap:26px}
+.hero{padding:36px;border-radius:22px;border:1px solid #dfe2f2;background:linear-gradient(120deg,#edf1ff,#f5effb);margin-bottom:22px}
+.eyebrow{font-size:12px;letter-spacing:.1em;color:var(--purple);font-weight:700;margin-bottom:14px}
+.lead{font-size:19px;max-width:850px}
+.badges{display:flex;gap:8px;flex-wrap:wrap;margin-top:20px}
+.badge{font-size:12px;padding:5px 10px;border:1px solid #d9def0;border-radius:100px;background:#ffffffad}
+.section{background:#fff;border:1px solid var(--line);border-radius:18px;padding:30px;margin-bottom:22px;min-width:0;box-shadow:0 10px 35px #28334f05}
+.section-label{font-size:12px;color:var(--purple);letter-spacing:.12em;font-weight:700;display:block;margin-bottom:8px}
+.callout{padding:16px 18px;background:var(--blue-bg);border-left:4px solid var(--blue);border-radius:10px;margin:17px 0}
+.callout.green{background:var(--green-bg);border-color:var(--green)}
+.callout.warn{background:var(--orange-bg);border-color:var(--orange)}
+.callout.red{background:var(--red-bg);border-color:var(--red)}
+.callout p:first-child{margin-top:0}.callout p:last-child{margin-bottom:0}
+.grid2{display:grid;grid-template-columns:1fr 1fr;gap:16px}
+.card{border:1px solid var(--line);border-radius:12px;padding:17px;min-width:0;background:#fff}
+.card.soft{background:#f7f8fb}
+.card h3{margin-top:0}
+.formula{padding:14px 17px;border:1px solid var(--line);border-radius:10px;background:#f5f7fa;font:15px/2 Consolas,"SFMono-Regular",monospace;white-space:normal;overflow-wrap:anywhere;margin:12px 0}
+pre{background:#172033;color:#e8edf7;border-radius:10px;padding:15px 17px;overflow:auto;font:12.5px/1.65 Consolas,"SFMono-Regular",monospace;margin:12px 0}
+pre .k{color:#8ab4ff}pre .c{color:#9aa7bc}pre .s{color:#9ce0b4}
+.table-wrap{overflow-x:auto;border:1px solid var(--line);border-radius:11px;margin:15px 0}
+table{border-collapse:collapse;width:100%;font-size:14px;text-align:left}
+th,td{padding:10px 12px;border-bottom:1px solid var(--line);vertical-align:top}
+thead{background:#f4f6fa}th{font-weight:650}
+tbody tr:last-child th,tbody tr:last-child td{border-bottom:none}
+tbody tr.clickable{cursor:pointer}
+tbody tr.clickable:hover{background:#f7f9ff}
+tbody tr.hl{background:var(--green-bg)}
+.shape{font-family:Consolas,monospace;background:#eef1f6;border-radius:5px;padding:2px 6px;font-size:.92em;white-space:nowrap}
+.flow{display:flex;align-items:stretch;gap:8px;flex-wrap:wrap;margin:17px 0}
+.flow .box{flex:1;min-width:145px;border:1px solid var(--line);border-radius:11px;padding:13px;background:#f7f9fc;cursor:pointer}
+.flow .box:hover{border-color:var(--blue);background:var(--blue-bg)}
+.flow .box b{display:block;font-size:13px;margin-bottom:6px}
+.flow .box small{color:var(--muted)}
+.flow .arrow{display:flex;align-items:center;color:var(--muted);font-size:20px}
+.steps{counter-reset:step}
+.step{position:relative;padding:0 0 22px 42px;border-left:1px solid var(--line);margin-left:14px;scroll-margin-top:25px}
+.step:last-child{border:0;padding-bottom:0}
+.step:before{counter-increment:step;content:counter(step);position:absolute;left:-14px;top:0;display:grid;place-items:center;width:28px;height:28px;background:var(--ink);border-radius:50%;color:#fff;font-size:12px;font-weight:700}
+.step h3{margin-top:0}
+.io{display:grid;grid-template-columns:1fr 1fr;gap:10px;margin:12px 0}
+.io>div{border:1px solid var(--line-soft,#e6e9f0);border-radius:9px;padding:11px 13px;background:#fafbfd}
+.io b{display:block;font-size:12px;color:var(--muted);margin-bottom:5px}
+.kv{display:grid;grid-template-columns:120px 1fr;gap:6px 12px;font-size:14px;margin:10px 0}
+.kv b{color:var(--muted);font-weight:600}
+.pill{font-size:12px;border-radius:100px;padding:3px 9px;background:#e8edf5;color:var(--muted);display:inline-block}
+.pill.g{background:#d4eee1;color:#0b725a}.pill.b{background:#dde7ff;color:#2747a8}.pill.o{background:#f7e7c8;color:#8a5a0c}.pill.p{background:#ece0f7;color:#6a3a9a}
+details{border:1px solid var(--line);border-radius:10px;padding:12px 15px;margin:12px 0}
+summary{font-weight:650;cursor:pointer}
+.footer{text-align:center;color:var(--muted);font-size:13px;margin-top:22px}
+.small{font-size:13px;color:var(--muted)}
+.diagram{margin:16px 0;border:1px solid var(--line);border-radius:12px;background:#fafbfd;padding:14px;overflow-x:auto}
+.diagram svg{width:100%;height:auto;display:block;min-width:680px}
+.diagram figcaption{font-size:13px;color:var(--muted);margin-top:9px;line-height:1.7}
+code .k,code .c,code .s{font-weight:400}
+@media(max-width:900px){.layout{grid-template-columns:1fr}.toc{position:static;max-height:none}.grid2,.io{grid-template-columns:1fr}.wrap{padding:20px 16px}.section{padding:23px 18px}.hero{padding:26px}}
+@media print{.toc,.top .links{display:none}.layout{display:block}.section,.hero{box-shadow:none;break-inside:avoid}.flow .box{cursor:default}}
+</style>
+</head>
+<body>
+<div class="wrap">
+<div class="top">
+  <div class="brand">GAUSSIANDREAM / DECODER STUDY NOTE</div>
+  <div class="links">
+    <a href="#overview">总览</a><a href="#ladder">形状阶梯</a><a href="#steps">逐步拆解</a><a href="#heads">三个头</a><a href="#assemble">参数组装</a><a href="#boundary">边界</a>
+    <button id="toggle-code" type="button">隐藏代码</button>
+  </div>
+</div>
+
+<div class="layout">
+<nav class="toc" aria-label="目录">
+  <h2>从 token 到 Gaussian</h2>
+  <a href="#overview">00 · 一句话总览</a>
+  <a href="#ladder">01 · 形状阶梯表</a>
+  <a href="#steps">02 · 逐步拆解</a>
+  <a href="#step-input">　 0 · 输入从哪来</a>
+  <a href="#step-norm">　 1 · LayerNorm + reshape</a>
+  <a href="#step-interp">　 2 · bilinear 到 32×32</a>
+  <a href="#step-proj">　 3 · input_proj 1×1</a>
+  <a href="#step-backbone">　 4 · Shared Backbone</a>
+  <a href="#step-heads">　 5 · 三个输出 head</a>
+  <a href="#step-activate">　 6 · 参数激活</a>
+  <a href="#heads">03 · 三个头对照</a>
+  <a href="#assemble">04 · 组装 Gaussian</a>
+  <a href="#boundary">05 · 官方与当前边界</a>
+  <a href="#source">06 · 源码位置</a>
+</nav>
+
+<main>
+<div class="hero" id="overview">
+  <div class="eyebrow">DECODER · 训练期 3D 表征分支</div>
+  <h1>从 256 个 2560 维 token 到 3D Gaussian</h1>
+  <p class="lead">这个 decoder 只做一件事：把 VLM 输出中属于 3D prefix 的 <strong>256 个隐藏向量</strong>，变成一张密集的 <strong>256×256 Gaussian 属性图</strong>。每个像素位置对应一个 3D Gaussian，最终得到 <code>65536</code> 个 Gaussian 的 <code>μ / Σ / α / SH</code>。</p>
+  <div class="badges">
+    <span class="badge">单文件 · 可离线阅读</span>
+    <span class="badge">形状与通道逐层核对</span>
+    <span class="badge">官方代码 + LingBot 适配层</span>
+    <span class="badge">解释 8 / 1 / 9 三个输出</span>
+  </div>
+  <div class="callout green">
+    <strong>最重要的直觉：</strong>VLM 给的是 256 个“抽象 3D 查询向量”，decoder 把它们先排成一张小图，再一路放大到 256×256，最后在每个位置上预测一个 Gaussian 的几何和颜色。它不是在输出动作，也不是在生成 RGB 图；它输出的是<strong>可供 rasterizer 渲染的 3D 原语参数</strong>。
+  </div>
+</div>
+
+<section class="section" id="ladder">
+  <span class="section-label">01 / SHAPE LADDER</span>
+  <h2>形状阶梯：每一步尺寸和通道怎么变</h2>
+  <p>下面这张表就是你截图里的流程，我把“这一步到底做了什么”补在最后一列。<code>B</code> 是 batch，通常先看单样本即可。</p>
+  <div class="table-wrap">
+    <table>
+      <thead><tr><th>阶段</th><th>空间尺寸</th><th>通道数</th><th>张量形状</th><th>这一步做了什么</th></tr></thead>
+      <tbody>
+        <tr class="clickable" data-jump="step-input"><th>VLM 输出的 256 个 token</th><td>256 tokens</td><td>2560</td><td class="mono">[B, 256, 2560]</td><td>从 VLM hidden 中切出 <code>gs_3d</code> span</td></tr>
+        <tr class="clickable" data-jump="step-norm"><th>LayerNorm + reshape</th><td>16×16</td><td>2560</td><td class="mono">[B, 2560, 16, 16]</td><td>最后一维归一化，再把 256 排成 16×16 网格</td></tr>
+        <tr class="clickable" data-jump="step-interp"><th>bilinear 插值</th><td>32×32</td><td>2560</td><td class="mono">[B, 2560, 32, 32]</td><td>平滑放大到官方 backbone 需要的 32×32</td></tr>
+        <tr class="clickable" data-jump="step-proj"><th>input_proj（1×1 conv）</th><td>32×32</td><td>2048</td><td class="mono">[B, 2048, 32, 32]</td><td>LingBot 专用接口：2560 → 2048</td></tr>
+        <tr class="clickable" data-jump="step-backbone"><th>upsample block 1</th><td>64×64</td><td>512</td><td class="mono">[B, 512, 64, 64]</td><td>ConvTranspose 可学习上采样</td></tr>
+        <tr class="clickable" data-jump="step-backbone"><th>upsample block 2</th><td>128×128</td><td>256</td><td class="mono">[B, 256, 128, 128]</td><td>继续放大并减通道</td></tr>
+        <tr class="clickable" data-jump="step-backbone"><th>upsample block 3</th><td>256×256</td><td>128</td><td class="mono">[B, 128, 256, 256]</td><td>得到高分辨率共享特征</td></tr>
+        <tr class="clickable" data-jump="step-heads"><th>三个输出 head</th><td>256×256</td><td>8 / 1 / 9</td><td class="mono">8 + 1 + 9 通道</td><td>解析几何、深度、球谐颜色</td></tr>
+      </tbody>
+    </table>
+  </div>
+  <div class="callout">
+    <strong>为什么最后是 256×256？</strong>因为官方 static decoder 规定输出 256×256 的高斯网格。<code>256×256 = 65536</code> 个像素位置，每个位置就是一个 Gaussian 的中心。空间分辨率一路从 <code>16×16 → 32×32 → 64×64 → 128×128 → 256×256</code>，通道从 <code>2560 → 2048 → 512 → 256 → 128</code>。
+  </div>
+</section>
+
+<section class="section" id="steps">
+  <span class="section-label">02 / STEP BY STEP</span>
+  <h2>逐步拆解：算法和数据到底怎么流动</h2>
+  <div class="flow" id="flow">
+    <div class="box" data-jump="step-input"><b>256×2560</b><small>VLM 3D hidden</small></div><div class="arrow">→</div>
+    <div class="box" data-jump="step-norm"><b>16×16×2560</b><small>LayerNorm + reshape</small></div><div class="arrow">→</div>
+    <div class="box" data-jump="step-interp"><b>32×32×2560</b><small>bilinear</small></div><div class="arrow">→</div>
+    <div class="box" data-jump="step-proj"><b>32×32×2048</b><small>input_proj</small></div><div class="arrow">→</div>
+    <div class="box" data-jump="step-backbone"><b>256×256×128</b><small>shared backbone</small></div><div class="arrow">→</div>
+    <div class="box" data-jump="step-heads"><b>8 / 1 / 9</b><small>three heads</small></div>
+  </div>
+
+  <div class="steps">
+    <div class="step" id="step-input">
+      <h3>输入：VLM 输出的 256 个 3D hidden token</h3>
+      <p>在 LingBot 中，3D prefix 已经作为一种特殊 token 段进了 VLM。VLM 前向结束后，从输出 hidden 里切出 <code>gs_3d</code> 对应的 256 行：</p>
+      <div class="formula">H₃ᴰ = outputs_embeds[:, gs_3d_span, :] &nbsp;→&nbsp; [B, 256, 2560]</div>
+      <div class="io">
+        <div><b>输入</b><span class="shape mono">[B, 256, 2560]</span></div>
+        <div><b>输出</b><span class="shape mono">[B, 256, 2560]</span>，只是换了身份：从 VLM hidden 变成 decoder token</div>
+      </div>
+      <p>这 256 个向量不是 RGB 像素，也不是 Gaussian 参数；它们是“让 VLM 理解 3D 场景后留下的 256 个摘要槽位”。decoder 要把这些摘要展开成空间上密集的 Gaussian 场。</p>
+      <pre class="code-block"><span class="c"># LingBot 侧调用（概念形式）</span>
+tokens = vlm_hidden[:, gs_3d_span, :]   <span class="c"># [B, 256, 2560]</span>
+gaussians = gaussian_decoder(tokens, images=primary_rgb, ...)</pre>
+    </div>
+
+    <div class="step" id="step-norm">
+      <h3>LayerNorm + reshape：把 256 个 token 排成 16×16 小图</h3>
+      <p>先对最后一维 <code>2560</code> 做 LayerNorm，让每个 token 的特征尺度稳定；然后转成 NCHW 并 reshape 成空间网格。因为 <code>√256 = 16</code>，所以自然得到 <code>16×16</code>。</p>
+      <div class="formula">[B, 256, 2560]<br>→ LayerNorm(dim=−1) → [B, 256, 2560]<br>→ transpose(1,2) → [B, 2560, 256]<br>→ reshape → [B, 2560, 16, 16]</div>
+      <div class="io">
+        <div><b>输入</b><span class="shape mono">[B, 256, 2560]</span></div>
+        <div><b>输出</b><span class="shape mono">[B, 2560, 16, 16]</span></div>
+      </div>
+      <div class="callout warn"><strong>注意：</strong>这一步只是“排版”，没有学习新的空间关系。token 的第 <code>i</code> 个位置按行优先被放到 16×16 网格的第 <code>i</code> 格。真正的空间混合从后面的卷积和上采样开始。</div>
+      <pre class="code-block"><span class="c"># LingBot GaussianParameterDecoder.forward</span>
+token_grid = self.norm(tokens.to(dtype=decoder_dtype)).transpose(1, 2)
+token_grid = token_grid.reshape(B, tokens.shape[2], 16, 16)</pre>
+    </div>
+
+    <div class="step" id="step-interp">
+      <h3>bilinear 插值：16×16 → 32×32</h3>
+      <p>官方 GaussianDream backbone 的 canonical grid 是 <code>32×32</code>，所以 LingBot 适配层先用双线性插值把小图放大。通道数保持 <code>2560</code> 不变。</p>
+      <div class="formula">[B, 2560, 16, 16] → F.interpolate(size=(32,32), mode="bilinear") → [B, 2560, 32, 32]</div>
+      <div class="io">
+        <div><b>操作性质</b>无参数、可微、平滑放大</div>
+        <div><b>为什么</b>让 token grid 对齐官方 backbone 的输入约定</div>
+      </div>
+      <p>双线性插值不是“凭空创造细节”，它只是让相邻格子之间的特征过渡更平滑。后面 ConvTranspose 才是真正带参数的上采样。</p>
+
+      <h4>大白话：新格子落在旧格子中间</h4>
+      <p>先别管公式。旧图是 <code>16×16</code>，新图是 <code>32×32</code>：格子数变成两倍，所以<strong>每个新格子只有旧格子一半宽</strong>。</p>
+      <p>于是新格子的中心不会再正好压在旧格子中心上，而是落在<strong>两个旧格子之间</strong>。我们要算的就是：这个新格子落在旧图的什么地方。</p>
+      <p>看第 7 个新格子。它落在旧图第 3 列和第 4 列之间，而且更靠近第 3 列。准确说是“第 3 列往右四分之一格”，我们就把它写成 <code>3.25</code>。</p>
+      <div class="callout"><strong>别被 <code>3.25</code> 吓到：</strong><code>3</code> 就是“第 3 列”，<code>.25</code> 就是“往右四分之一格”。它只是位置记号，不是什么神秘数字。</div>
+      <figure class="diagram">
+        <svg viewBox="0 0 920 420" role="img" aria-labelledby="bilinear-title bilinear-desc">
+          <title id="bilinear-title">双线性插值的像素中心坐标映射</title>
+          <desc id="bilinear-desc">左图展示 16 格输入与 32 格输出的像素中心对应关系，右图展示输出坐标 3.25 与 4.25 落在四个输入邻居之间的位置。</desc>
+          <style>
+            .svgt{font:13px Consolas,monospace;fill:#202b3b}
+            .svgs{font:11px Consolas,monospace;fill:#647387}
+            .svgb{font:13px Consolas,monospace;font-weight:700;fill:#202b3b}
+            .cellin{fill:#eff3ff;stroke:#7b9ae9;stroke-width:1}
+            .cellout{fill:#eef9f4;stroke:#4ea68d;stroke-width:1}
+            .ln{stroke:#a8b6c6;stroke-width:1.2;stroke-dasharray:3 3}
+            .hl{stroke:#a32d2d;stroke-width:2}
+            .dot{fill:#355dd5}.dotout{fill:#0c8068}.target{fill:#a32d2d}
+          </style>
+
+          <text class="svgb" x="20" y="25">A. 16 格变 32 格：新格子落在旧格子之间</text>
+          <text class="svgt" x="40" y="55">输入 16×16（只看前几列）</text>
+          <g>
+            <rect class="cellin" x="40" y="65" width="45" height="32"/><rect class="cellin" x="85" y="65" width="45" height="32"/><rect class="cellin" x="130" y="65" width="45" height="32"/><rect class="cellin" x="175" y="65" width="45" height="32"/><rect class="cellin" x="220" y="65" width="45" height="32"/><rect class="cellin" x="265" y="65" width="45" height="32"/><rect class="cellin" x="310" y="65" width="45" height="32"/><rect class="cellin" x="355" y="65" width="45" height="32"/>
+            <circle class="dot" cx="62.5" cy="81" r="3"/><circle class="dot" cx="107.5" cy="81" r="3"/><circle class="dot" cx="152.5" cy="81" r="3"/><circle class="dot" cx="197.5" cy="81" r="3"/><circle class="dot" cx="242.5" cy="81" r="3"/><circle class="dot" cx="287.5" cy="81" r="3"/><circle class="dot" cx="332.5" cy="81" r="3"/><circle class="dot" cx="377.5" cy="81" r="3"/>
+            <text class="svgs" x="62.5" y="112" text-anchor="middle">0</text><text class="svgs" x="107.5" y="112" text-anchor="middle">1</text><text class="svgs" x="152.5" y="112" text-anchor="middle">2</text><text class="svgs" x="197.5" y="112" text-anchor="middle">3</text><text class="svgs" x="242.5" y="112" text-anchor="middle">4</text><text class="svgs" x="287.5" y="112" text-anchor="middle">5</text><text class="svgs" x="332.5" y="112" text-anchor="middle">6</text><text class="svgs" x="377.5" y="112" text-anchor="middle">7</text>
+          </g>
+          <text class="svgt" x="40" y="145">输出 32×32（同一段放大 2 倍，格子数变两倍）</text>
+          <g>
+            <rect class="cellout" x="40" y="155" width="22.5" height="32"/><rect class="cellout" x="62.5" y="155" width="22.5" height="32"/><rect class="cellout" x="85" y="155" width="22.5" height="32"/><rect class="cellout" x="107.5" y="155" width="22.5" height="32"/><rect class="cellout" x="130" y="155" width="22.5" height="32"/><rect class="cellout" x="152.5" y="155" width="22.5" height="32"/><rect class="cellout" x="175" y="155" width="22.5" height="32"/><rect class="cellout" x="197.5" y="155" width="22.5" height="32"/><rect class="cellout" x="220" y="155" width="22.5" height="32"/><rect class="cellout" x="242.5" y="155" width="22.5" height="32"/><rect class="cellout" x="265" y="155" width="22.5" height="32"/><rect class="cellout" x="287.5" y="155" width="22.5" height="32"/><rect class="cellout" x="310" y="155" width="22.5" height="32"/><rect class="cellout" x="332.5" y="155" width="22.5" height="32"/><rect class="cellout" x="355" y="155" width="22.5" height="32"/><rect class="cellout" x="377.5" y="155" width="22.5" height="32"/>
+            <circle class="dotout" cx="51.25" cy="171" r="2.5"/><circle class="dotout" cx="73.75" cy="171" r="2.5"/><circle class="dotout" cx="96.25" cy="171" r="2.5"/><circle class="dotout" cx="118.75" cy="171" r="2.5"/><circle class="dotout" cx="141.25" cy="171" r="2.5"/><circle class="dotout" cx="163.75" cy="171" r="2.5"/><circle class="dotout" cx="186.25" cy="171" r="2.5"/><circle class="dotout" cx="208.75" cy="171" r="2.5"/>
+            <text class="svgs" x="51.25" y="202" text-anchor="middle">0</text><text class="svgs" x="73.75" y="202" text-anchor="middle">1</text><text class="svgs" x="96.25" y="202" text-anchor="middle">2</text><text class="svgs" x="118.75" y="202" text-anchor="middle">3</text><text class="svgs" x="141.25" y="202" text-anchor="middle">4</text><text class="svgs" x="163.75" y="202" text-anchor="middle">5</text><text class="svgs" x="186.25" y="202" text-anchor="middle">6</text><text class="svgs" x="208.75" y="202" text-anchor="middle">7</text>
+          </g>
+          <line class="ln" x1="51.25" y1="155" x2="51.25" y2="97"/><line class="ln" x1="73.75" y1="155" x2="73.75" y2="97"/><line class="ln" x1="96.25" y1="155" x2="96.25" y2="97"/><line class="ln" x1="118.75" y1="155" x2="118.75" y2="97"/>
+          <line class="hl" x1="208.75" y1="155" x2="208.75" y2="97"/>
+          <circle class="target" cx="208.75" cy="97" r="4"/>
+          <text class="svgb" x="218" y="92">第 7 个新格子 → 旧图第 3 列往右 1/4 格</text>
+          <text class="svgs" x="40" y="235">旧格子中心：0、1、2、3 ……</text>
+          <text class="svgs" x="40" y="253">新格子中心夹在旧格子之间</text>
+
+          <text class="svgb" x="480" y="25">B. 二维落点：在 16×16 输入图里找四个邻居</text>
+          <text class="svgs" x="525" y="105" text-anchor="middle">col 3</text><text class="svgs" x="595" y="105" text-anchor="middle">col 4</text>
+          <text class="svgs" x="510" y="150" text-anchor="end">row 4</text><text class="svgs" x="510" y="220" text-anchor="end">row 5</text>
+          <rect class="cellin" x="525" y="115" width="70" height="70"/><rect class="cellin" x="595" y="115" width="70" height="70"/><rect class="cellin" x="525" y="185" width="70" height="70"/><rect class="cellin" x="595" y="185" width="70" height="70"/>
+          <circle class="dot" cx="560" cy="150" r="3"/><circle class="dot" cx="630" cy="150" r="3"/><circle class="dot" cx="560" cy="220" r="3"/><circle class="dot" cx="630" cy="220" r="3"/>
+          <text class="svgb" x="560" y="142" text-anchor="middle">A=1.0</text><text class="svgb" x="630" y="142" text-anchor="middle">B=3.0</text><text class="svgb" x="560" y="212" text-anchor="middle">C=5.0</text><text class="svgb" x="630" y="212" text-anchor="middle">D=7.0</text>
+          <line class="ln" x1="560" y1="150" x2="630" y2="150"/><line class="ln" x1="560" y1="150" x2="560" y2="220"/>
+          <circle class="target" cx="577.5" cy="167.5" r="6"/>
+          <circle class="target" cx="577.5" cy="150" r="3"/><circle class="target" cx="560" cy="167.5" r="3"/>
+          <line class="hl" x1="560" y1="150" x2="577.5" y2="150"/><line class="hl" x1="560" y1="150" x2="560" y2="167.5"/>
+          <text class="svgb" x="592" y="143">横向：左 75% / 右 25%</text><text class="svgb" x="566" y="182">纵向：上 75% / 下 25%</text>
+          <text class="svgb" x="592" y="176">旧图位置：往右 3.25，往下 4.25</text>
+          <text class="svgs" x="525" y="280">落点离 A 最近</text>
+          <text class="svgs" x="525" y="300">A 拿得最多：56.25%</text>
+        </svg>
+        <figcaption><strong>怎么读这张图：</strong>旧图 16 格，新图 32 格，新格子只有旧格子一半宽，所以新格子中心落在旧格子之间。红线标的“第 7 个新格子”，落在旧图第 3 列往右四分之一格，记作 <code>3.25</code>。右图把这个位置放到二维：它在 A 和 B 之间偏 A，也在 A 和 C 之间偏 A，所以 A 分到的最多，D 分到的最少。</figcaption>
+      </figure>
+      <p>所以这个新格子在旧图里的位置就是：<strong>横向第 3 列往右四分之一格，纵向第 4 行往下四分之一格</strong>。我们就记作往右 <code>3.25</code>、往下 <code>4.25</code>。</p>
+      <p>它周围有四个旧格子，假设值分别是：</p>
+      <div class="table-wrap"><table>
+        <thead><tr><th></th><th>col 3</th><th>col 4</th></tr></thead>
+        <tbody>
+          <tr><th>row 4</th><td>A = 1.0</td><td>B = 3.0</td></tr>
+          <tr><th>row 5</th><td>C = 5.0</td><td>D = 7.0</td></tr>
+        </tbody>
+      </table></div>
+      <p>因为落点离 A 最近、离 D 最远：</p>
+      <ul>
+        <li>横向看：左边两个（A、C）各拿 <strong>75%</strong>，右边两个（B、D）各拿 <strong>25%</strong>。</li>
+        <li>纵向看：上面两个（A、B）各拿 <strong>75%</strong>，下面两个（C、D）各拿 <strong>25%</strong>。</li>
+        <li>合起来：A 拿 <code>56.25%</code>，B 拿 <code>18.75%</code>，C 拿 <code>18.75%</code>，D 拿 <code>6.25%</code>。</li>
+      </ul>
+      <p>于是新格子的值 = <code>1×0.5625 + 3×0.1875 + 5×0.1875 + 7×0.0625 = 2.5</code>。</p>
+      <div class="callout green"><strong>一句话：</strong>双线性插值就是“看新格子落在哪四个旧格子中间，离谁近谁多给点”。它不用学，只是按位置分配比例。<code>2560</code> 个通道各自这样算一遍。</div>
+    </div>
+
+    <div class="step" id="step-proj">
+      <h3>input_proj：1×1 conv 把 2560 压到 2048</h3>
+      <p>这是 <strong>LingBot 唯一加在非官方路径上的层</strong>。Qwen3-VL hidden 宽度是 <code>2560</code>，GaussianDream 官方 backbone 期望 <code>token_dim=2048</code>，所以用一个 <code>1×1 conv</code> 做逐位置通道投影。</p>
+      <div class="formula">Conv2d(2560, 2048, kernel_size=1)<br>[B, 2560, 32, 32] → [B, 2048, 32, 32]</div>
+      <div class="io">
+        <div><b>空间</b>不变，仍是 <code>32×32</code></div>
+        <div><b>通道</b>每个位置独立做 2560→2048 的线性组合</div>
+      </div>
+      <div class="callout green"><strong>1×1 conv 的作用：</strong>只混通道、不混空间。它像给每个像素位置接了一个小型线性层，把 LingBot 的语言模型隐藏维度翻译成 GaussianDream 能懂的 2048 维 token。</div>
+      <pre class="code-block"><span class="c"># LingBot-only interface</span>
+self.input_proj = nn.Conv2d(hidden_dim, self.token_dim, kernel_size=1)
+token_grid = self.input_proj(token_grid)   <span class="c"># [B,2048,32,32]</span></pre>
+    </div>
+
+    <div class="step" id="step-backbone">
+      <h3>SharedGaussianBackbone：三层可学习上采样 + DPT 式融合</h3>
+      <p>从这里开始，代码与官方 GaussianDream 一致。Backbone 把 <code>32×32×2048</code> 的小特征图放大到 <code>256×256×128</code>，同时通过多尺度融合保留早层细节。</p>
+
+      <h4>单个 upsample block 内部</h4>
+      <div class="formula">x [B,C,H,W]<br>→ ConvTranspose2d(k=4, s=2, p=1) → [B,C′,2H,2W]<br>→ GroupNorm → GELU → Conv3×3 → GroupNorm → GELU<br>→ + residual(1×1 conv + bilinear ×2)<br>→ 输出</div>
+      <p><code>ConvTranspose2d</code> 是“可学习的放大”；旁边的 residual 分支先用 <code>1×1 conv</code> 对齐通道，再 bilinear 放大，最后相加。这样既扩大分辨率，又不会丢掉输入信息。</p>
+
+      <h4>三层尺寸变化</h4>
+      <div class="table-wrap"><table>
+        <thead><tr><th>层</th><th>输入</th><th>输出</th><th>作用</th></tr></thead>
+        <tbody>
+          <tr><th>layer1</th><td class="mono">[B,2048,32,32]</td><td class="mono">feat1 [B,512,64,64]</td><td>第一次放大，通道 2048→512</td></tr>
+          <tr><th>layer2</th><td class="mono">[B,512,64,64]</td><td class="mono">feat2 [B,256,128,128]</td><td>第二次放大，通道 512→256</td></tr>
+          <tr><th>layer3</th><td class="mono">[B,256,128,128]</td><td class="mono">feat3 [B,128,256,256]</td><td>第三次放大，通道 256→128</td></tr>
+        </tbody>
+      </table></div>
+
+      <h4>DPT-style 多尺度融合</h4>
+      <p>如果只用最后一层，细节会丢。所以又把早层特征用 <code>1×1 conv</code> 投影到 128 通道，再逐步融合回来：</p>
+      <div class="formula">fused = fusion1(feat3)<br>fused = fusion2(fused, residual=proj_feat2(feat2))<br>fused = fusion3(fused, residual=proj_feat1(feat1))<br>最终 shared_features = [B, 128, 256, 256]</div>
+      <p><code>proj_feat2</code> 是 <code>Conv2d(256→128,1)</code>，<code>proj_feat1</code> 是 <code>Conv2d(512→128,1)</code>。融合块内部是卷积 + GroupNorm + GELU + 1×1 conv。</p>
+      <div class="callout"><strong>关键理解：</strong>叫 <em>Shared</em> Backbone，是因为后面的 GeometryHead 和 AppearanceHead 都读这同一张 <code>[B,128,256,256]</code> 特征图；不是因为它和 VLM 共享权重。</div>
+      <pre class="code-block"><span class="c"># Papers/GaussianDream/code/.../decoder.py</span>
+self.layer1 = _UpsampleBlock(token_dim, 512)  <span class="c"># 32→64</span>
+self.layer2 = _UpsampleBlock(512, 256)        <span class="c"># 64→128</span>
+self.layer3 = _UpsampleBlock(256, 128)        <span class="c"># 128→256</span>
+
+fused = self.fusion1(feat3)
+fused = self.fusion2(fused, residual=self.proj_feat2(feat2))
+fused = self.fusion3(fused, residual=self.proj_feat1(feat1))</pre>
+    </div>
+
+    <div class="step" id="step-heads">
+      <h3>三个输出 head：8 / 1 / 9 分别是什么</h3>
+      <p>共享特征 <code>[B,128,256,256]</code> 进入 <code>StaticGaussianHead</code>，里面分成三条输出路径。</p>
+      <div class="table-wrap"><table>
+        <thead><tr><th>输出</th><th>通道</th><th>来自</th><th>含义</th></tr></thead>
+        <tbody>
+          <tr><th>geom_params</th><td>8</td><td>GeometryHead.param_head</td><td><code>rotation(4) + scale(3) + opacity(1)</code></td></tr>
+          <tr><th>depth</th><td>1</td><td>GeometryHead.depth_refine</td><td>每个像素的深度，用于反投影出 Gaussian 中心</td></tr>
+          <tr><th>sh_logits</th><td>9</td><td>AppearanceHead.sh_head</td><td>9 个球谐系数，表示视角相关颜色</td></tr>
+        </tbody>
+      </table></div>
+      <p><code>gaussian_params = concat(geom_params, sh_logits)</code>，所以主输出是 <strong>17 通道</strong>；深度 <strong>1 通道</strong>单独返回。你截图里的 <code>8 / 1 / 9</code> 就是这三个张量。</p>
+
+      <h4>降维看：这三个头到底在算什么</h4>
+      <p>真实数字是 <code>128</code> 个通道、<code>256×256</code> 个格子，画出来密密麻麻。我们先把它缩小：把 <code>128</code> 通道当成 <code>2</code> 通道，把 <code>256×256</code> 当成 <code>4×4</code>。<strong>算法一点不变，只是数字少了</strong>。</p>
+      <div class="table-wrap"><table>
+        <thead><tr><th>项目</th><th>真实</th><th>下面演示用</th></tr></thead>
+        <tbody>
+          <tr><th>输入每个格子的数字个数</th><td>128</td><td>2</td></tr>
+          <tr><th>输入格子数</th><td>256×256</td><td>4×4</td></tr>
+          <tr><th>卷积核一次看多大范围</th><td>3×3 格 × 128 通道</td><td>3×3 格 × 2 通道</td></tr>
+          <tr><th>算出一个输出数要乘加几次</th><td>3×3×128 = 1152</td><td>3×3×2 = 18</td></tr>
+        </tbody>
+      </table></div>
+
+      <p><strong>第一步：看数据流。</strong>同一张特征图被送去三个地方，每个地方接自己的卷积，吐出不同数量的数。</p>
+      <figure class="diagram">
+        <svg viewBox="0 0 960 360" role="img" aria-labelledby="hf-title hf-desc">
+          <title id="hf-title">一张特征图分成三条输出路径</title>
+          <desc id="hf-desc">共享特征图分别进入几何头、深度头、颜色头，输出 8 个、1 个、9 个数。</desc>
+          <style>
+            .hft{font:13px Consolas,monospace;fill:#202b3b}
+            .hfs{font:11px Consolas,monospace;fill:#647387}
+            .hfb{font:14px Consolas,monospace;font-weight:700;fill:#202b3b}
+            .boxin{fill:#eff3ff;stroke:#7b9ae9;stroke-width:1.5}
+            .box8{fill:#eef9f4;stroke:#4ea68d;stroke-width:1.5}
+            .box1{fill:#fff7e7;stroke:#c99c4a;stroke-width:1.5}
+            .box9{fill:#f5effc;stroke:#a486c5;stroke-width:1.5}
+            .c8{fill:#d4eee1;stroke:#0c8068;stroke-width:1}
+            .c1{fill:#f7e7c8;stroke:#96610c;stroke-width:1}
+            .c9{fill:#ece0f7;stroke:#7b49ae;stroke-width:1}
+            .ar{fill:none;stroke:#a8b6c6;stroke-width:2;marker-end:url(#hfarrow)}
+          </style>
+          <defs><marker id="hfarrow" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path d="M0.6 0.6 L9.4 5 L0.6 9.4 Z" fill="#8a8880"/></marker></defs>
+
+          <text class="hfb" x="20" y="28">同一张特征图，三条路，三种输出</text>
+
+          <rect class="boxin" x="30" y="140" width="190" height="90" rx="10"/>
+          <text class="hft" x="125" y="172" text-anchor="middle">共享特征图</text>
+          <text class="hfs" x="125" y="194" text-anchor="middle">演示：2 通道 × 4×4 格</text>
+          <text class="hfs" x="125" y="214" text-anchor="middle">真实：128 通道 × 256×256</text>
+
+          <path class="ar" d="M220 165 C 260 165, 260 70, 300 70"/>
+          <rect class="box8" x="300" y="40" width="210" height="62" rx="10"/>
+          <text class="hft" x="405" y="65" text-anchor="middle">几何头</text>
+          <text class="hfs" x="405" y="86" text-anchor="middle">卷积：128 → 8</text>
+          <path class="ar" d="M510 71 L 555 71"/>
+          <g class="c8">
+            <rect x="562" y="46" width="30" height="18"/><rect x="596" y="46" width="30" height="18"/><rect x="630" y="46" width="30" height="18"/><rect x="664" y="46" width="30" height="18"/>
+            <rect x="562" y="70" width="30" height="18"/><rect x="596" y="70" width="30" height="18"/><rect x="630" y="70" width="30" height="18"/><rect x="664" y="70" width="30" height="18"/>
+          </g>
+          <text class="hfs" x="710" y="60">8 个数 / 格</text>
+          <text class="hfs" x="710" y="78">旋转4 尺度3 透明1</text>
+
+          <path class="ar" d="M220 185 C 260 185, 260 179, 300 179"/>
+          <rect class="box1" x="300" y="148" width="210" height="62" rx="10"/>
+          <text class="hft" x="405" y="173" text-anchor="middle">深度头</text>
+          <text class="hfs" x="405" y="194" text-anchor="middle">卷积：128 → 64 → 64 → 1</text>
+          <path class="ar" d="M510 179 L 555 179"/>
+          <rect class="c1" x="562" y="165" width="34" height="28" rx="3"/>
+          <text class="hfs" x="612" y="184">1 个数 / 格 = 深度</text>
+
+          <path class="ar" d="M220 205 C 260 205, 260 287, 300 287"/>
+          <rect class="box9" x="300" y="256" width="210" height="62" rx="10"/>
+          <text class="hft" x="405" y="281" text-anchor="middle">颜色头</text>
+          <text class="hfs" x="405" y="302" text-anchor="middle">先加 RGB，再卷积：128 → 9</text>
+          <path class="ar" d="M510 287 L 555 287"/>
+          <g class="c9">
+            <rect x="562" y="264" width="30" height="18"/><rect x="596" y="264" width="30" height="18"/><rect x="630" y="264" width="30" height="18"/>
+            <rect x="562" y="288" width="30" height="18"/><rect x="596" y="288" width="30" height="18"/><rect x="630" y="288" width="30" height="18"/>
+            <rect x="562" y="312" width="30" height="18"/><rect x="596" y="312" width="30" height="18"/><rect x="630" y="312" width="30" height="18"/>
+          </g>
+          <text class="hfs" x="700" y="288">9 个数 / 格</text>
+          <text class="hfs" x="700" y="306">球谐颜色系数</text>
+        </svg>
+        <figcaption>三条路共用同一份输入特征，但各自有<strong>自己的卷积核</strong>。所以同一个格子会算出三组完全不同的数：几何、深度、颜色。颜色头那里还额外把主视角 RGB 加进来，但它读不到几何的梯度。</figcaption>
+      </figure>
+
+      <p><strong>第二步：代码在图上补了一圈 0，所以尺寸不变。</strong><code>Conv2d(..., k=3, p=1)</code> 里的 <code>p=1</code> 就是 padding=1：在图的四周各补一格 0，4×4 变成 6×6，3×3 窗口就能滑出 4×4 个位置，输出还是 4×4。<code>256×256</code> 同理：补成 <code>258×258</code> 后滑出 <code>256×256</code> 个位置，输出尺寸不变。下图就是这件事的对比。</p>
+      <figure class="diagram">
+        <svg viewBox="0 0 960 400" role="img" aria-labelledby="pad-title pad-desc">
+          <title id="pad-title">padding=1 让输出尺寸保持不变</title>
+          <desc id="desc-pad">上排展示不补 0 时 4×4 输入经 3×3 卷积得到 2×2 输出；下排展示补一圈 0 后 6×6 输入经 3×3 卷积得到 4×4 输出。</desc>
+          <style>
+            .pt{font:13px Consolas,monospace;fill:#202b3b}
+            .ps{font:11px Consolas,monospace;fill:#647387}
+            .pb{font:14px Consolas,monospace;font-weight:700;fill:#202b3b}
+            .real{fill:#eff3ff;stroke:#7b9ae9;stroke-width:1}
+            .pad0{fill:#f2f2f0;stroke:#cfcfca;stroke-width:1;stroke-dasharray:3 2}
+            .out{fill:#eef9f4;stroke:#4ea68d;stroke-width:1}
+            .win{fill:none;stroke:#a32d2d;stroke-width:2.5}
+            .arrow{fill:none;stroke:#a8b6c6;stroke-width:2;marker-end:url(#padarrow)}
+            .zero{font:11px Consolas,monospace;fill:#9a988e;text-anchor:middle}
+          </style>
+          <defs><marker id="padarrow" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path d="M0.6 0.6 L9.4 5 L0.6 9.4 Z" fill="#8a8880"/></marker></defs>
+
+          <text class="pb" x="20" y="26">为什么输出不会变小？因为 p=1 先在四周补了一圈 0</text>
+
+          <text class="pt" x="20" y="66">不补 0：4×4 的图，3×3 窗口只能停在 2×2 = 4 个位置</text>
+          <g class="real">
+            <rect x="20" y="78" width="30" height="30"/><rect x="50" y="78" width="30" height="30"/><rect x="80" y="78" width="30" height="30"/><rect x="110" y="78" width="30" height="30"/>
+            <rect x="20" y="108" width="30" height="30"/><rect x="50" y="108" width="30" height="30"/><rect x="80" y="108" width="30" height="30"/><rect x="110" y="108" width="30" height="30"/>
+            <rect x="20" y="138" width="30" height="30"/><rect x="50" y="138" width="30" height="30"/><rect x="80" y="138" width="30" height="30"/><rect x="110" y="138" width="30" height="30"/>
+            <rect x="20" y="168" width="30" height="30"/><rect x="50" y="168" width="30" height="30"/><rect x="80" y="168" width="30" height="30"/><rect x="110" y="168" width="30" height="30"/>
+          </g>
+          <rect class="win" x="20" y="78" width="90" height="90"/>
+          <rect class="win" x="50" y="78" width="90" height="90"/>
+          <rect class="win" x="20" y="108" width="90" height="90"/>
+          <rect class="win" x="50" y="108" width="90" height="90"/>
+          <path class="arrow" d="M170 135 H240"/>
+          <g class="out">
+            <rect x="250" y="95" width="34" height="34"/><rect x="284" y="95" width="34" height="34"/>
+            <rect x="250" y="129" width="34" height="34"/><rect x="284" y="129" width="34" height="34"/>
+          </g>
+          <text class="ps" x="250" y="180">输出 2×2（变小了）</text>
+          <text class="ps" x="330" y="140">红色框 = 窗口能停的 4 个位置</text>
+
+          <text class="pt" x="20" y="235">补一圈 0（p=1）：4×4 外面加 1 格空白 → 6×6，窗口能停在 4×4 = 16 个位置</text>
+          <g class="pad0">
+            <rect x="20" y="247" width="30" height="30"/><rect x="50" y="247" width="30" height="30"/><rect x="80" y="247" width="30" height="30"/><rect x="110" y="247" width="30" height="30"/><rect x="140" y="247" width="30" height="30"/>
+            <rect x="20" y="277" width="30" height="30"/><rect x="140" y="277" width="30" height="30"/>
+            <rect x="20" y="307" width="30" height="30"/><rect x="140" y="307" width="30" height="30"/>
+            <rect x="20" y="337" width="30" height="30"/><rect x="140" y="337" width="30" height="30"/>
+            <rect x="20" y="367" width="30" height="30"/><rect x="50" y="367" width="30" height="30"/><rect x="80" y="367" width="30" height="30"/><rect x="110" y="367" width="30" height="30"/><rect x="140" y="367" width="30" height="30"/>
+          </g>
+          <g class="real">
+            <rect x="50" y="277" width="30" height="30"/><rect x="80" y="277" width="30" height="30"/><rect x="110" y="277" width="30" height="30"/>
+            <rect x="50" y="307" width="30" height="30"/><rect x="80" y="307" width="30" height="30"/><rect x="110" y="307" width="30" height="30"/>
+            <rect x="50" y="337" width="30" height="30"/><rect x="80" y="337" width="30" height="30"/><rect x="110" y="337" width="30" height="30"/>
+          </g>
+          <g class="zero">
+            <text x="35" y="266">0</text><text x="65" y="266">0</text><text x="95" y="266">0</text><text x="125" y="266">0</text><text x="155" y="266">0</text>
+            <text x="35" y="296">0</text><text x="155" y="296">0</text>
+            <text x="35" y="326">0</text><text x="155" y="326">0</text>
+            <text x="35" y="356">0</text><text x="155" y="356">0</text>
+            <text x="35" y="386">0</text><text x="65" y="386">0</text><text x="95" y="386">0</text><text x="125" y="386">0</text><text x="155" y="386">0</text>
+          </g>
+          <rect class="win" x="20" y="247" width="90" height="90"/>
+          <rect class="win" x="50" y="247" width="90" height="90"/>
+          <rect class="win" x="80" y="247" width="90" height="90"/>
+          <rect class="win" x="110" y="247" width="90" height="90"/>
+          <path class="arrow" d="M180 310 H250"/>
+          <g class="out">
+            <rect x="260" y="262" width="34" height="34"/><rect x="294" y="262" width="34" height="34"/><rect x="328" y="262" width="34" height="34"/><rect x="362" y="262" width="34" height="34"/>
+            <rect x="260" y="296" width="34" height="34"/><rect x="294" y="296" width="34" height="34"/><rect x="328" y="296" width="34" height="34"/><rect x="362" y="296" width="34" height="34"/>
+            <rect x="260" y="330" width="34" height="34"/><rect x="294" y="330" width="34" height="34"/><rect x="328" y="330" width="34" height="34"/><rect x="362" y="330" width="34" height="34"/>
+            <rect x="260" y="364" width="34" height="34"/><rect x="294" y="364" width="34" height="34"/><rect x="328" y="364" width="34" height="34"/><rect x="362" y="364" width="34" height="34"/>
+          </g>
+          <text class="ps" x="260" y="414">输出 4×4（不变）</text>
+          <text class="ps" x="440" y="270">灰色虚线格 = 补的 0</text>
+          <text class="ps" x="440" y="294">蓝色格 = 原来的 4×4</text>
+          <text class="ps" x="440" y="318">红框只画了第一行 4 个位置</text>
+          <text class="ps" x="440" y="342">实际有 4 行，共 16 个位置</text>
+          <text class="pt" x="440" y="380">256×256 → 补成 258×258</text>
+          <text class="pt" x="440" y="402">窗口停 256×256 次 → 输出不变</text>
+        </svg>
+        <figcaption>这就是 <code>Conv2d(..., kernel_size=3, padding=1)</code> 里 <code>padding=1</code> 的作用：<strong>它专门用来抵消 3×3 窗口吃掉的一圈边缘</strong>。补一圈 0 之后，窗口从左上角第一个原格子开始滑，到右下角最后一个原格子结束，正好滑出和输入一样多的位置。</figcaption>
+      </figure>
+
+      <p><strong>第三步：从 1 个数变成 8 / 1 / 9 个数。</strong>核每停在一个位置，就能算出 1 个数。想要几个数，就准备几组不同的核，每组的核各不相同，但对同一个 <code>3×3</code> 窗口各算各的：</p>
+      <div class="table-wrap"><table>
+        <thead><tr><th>输出头</th><th>准备几组核</th><th>同一个格子算出</th><th>这些数字往下变成</th></tr></thead>
+        <tbody>
+          <tr><th>几何头</th><td>8 组</td><td>8 个数</td><td>旋转4 + 尺度3 + 透明度1</td></tr>
+          <tr><th>深度头</th><td>1 组（实际是三层卷积）</td><td>1 个数</td><td>这个像素的深度</td></tr>
+          <tr><th>颜色头</th><td>9 组</td><td>9 个数</td><td>9 个球谐颜色系数</td></tr>
+        </tbody>
+      </table></div>
+      <div class="callout green"><strong>串起来：</strong>每个输出格子都按上面的方法算一遍 → 一个头就得到一张 <code>256×256</code> 的结果图，每个格子装着对应数量的数。三个头各算各的，最后 <code>256×256</code> 个格子里的数拼起来，就变出了 <code>65536</code> 颗高斯的全部参数。</div>
+
+      <h4>GeometryHead：先给几何</h4>
+      <div class="formula">param_head = Conv2d(128 → 8, k=3, p=1)<br>depth_refine = Conv 128→64→64→1<br>输出：geom_params [B,8,256,256] 和 depth [B,1,256,256]</div>
+      <p>初始化用 <code>xavier_uniform_(gain=0.01)</code>，bias 清零，避免训练一开始 Gaussian 参数过大。</p>
+
+      <h4>AppearanceHead：先把原始 RGB 图吸收进来</h4>
+      <p>几何头解决了"高斯在哪、多大、透不透明"，但还缺<strong>颜色</strong>。颜色从哪来？直接从<strong>主视角那张真实 RGB 图</strong>里取。做法是：把 RGB 图用卷积变成和几何特征一样形状的 128 通道特征，再和几何特征<strong>逐格相加</strong>，最后用一个小卷积吐出 9 个球谐系数。</p>
+      <figure class="diagram">
+        <svg viewBox="0 0 960 500" role="img" aria-labelledby="appear-title appear-desc">
+          <title id="appear-title">原始 RGB 如何被吸收进 AppearanceHead</title>
+          <desc id="appear-desc">上排是原始 RGB 经过 img_merger 变成 128 通道特征；下排是共享几何特征 detach 后复制一份；两路逐格相加后再经过 sh_head 得到 9 个球谐系数。</desc>
+          <style>
+            .apt{font:13px Consolas,monospace;fill:#202b3b}
+            .aps{font:11px Consolas,monospace;fill:#647387}
+            .apb{font:14px Consolas,monospace;font-weight:700;fill:#202b3b}
+            .box{fill:#fff;stroke:#cbd5e2;stroke-width:1.3}
+            .arr{fill:none;stroke:#a8b6c6;stroke-width:2;marker-end:url(#aparrow)}
+            .feat{fill:#eef9f4;stroke:#4ea68d;stroke-width:1}
+            .geo{fill:#eff3ff;stroke:#7b9ae9;stroke-width:1}
+            .plus{fill:#fff7e7;stroke:#c99c4a;stroke-width:2}
+          </style>
+          <defs><marker id="aparrow" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path d="M0.6 0.6 L9.4 5 L0.6 9.4 Z" fill="#8a8880"/></marker></defs>
+
+          <text class="apb" x="20" y="28">AppearanceHead：把原始 RGB 吸收进来，再吐出 9 个颜色系数</text>
+          <text class="aps" x="20" y="48">上排：RGB 先变成 128 通道特征；下排：几何特征 detach 后复制一份；两路相加后再过 sh_head</text>
+
+          <text class="apt" x="30" y="80">主视角 RGB（原始图）</text>
+          <g>
+            <rect x="30" y="88" width="26" height="26" fill="#e8a0a0"/><rect x="56" y="88" width="26" height="26" fill="#a8d5b5"/><rect x="82" y="88" width="26" height="26" fill="#a9c5e8"/><rect x="108" y="88" width="26" height="26" fill="#e8c9a0"/>
+            <rect x="30" y="114" width="26" height="26" fill="#a8d5b5"/><rect x="56" y="114" width="26" height="26" fill="#a9c5e8"/><rect x="82" y="114" width="26" height="26" fill="#e8c9a0"/><rect x="108" y="114" width="26" height="26" fill="#e8a0a0"/>
+            <rect x="30" y="140" width="26" height="26" fill="#a9c5e8"/><rect x="56" y="140" width="26" height="26" fill="#e8c9a0"/><rect x="82" y="140" width="26" height="26" fill="#e8a0a0"/><rect x="108" y="140" width="26" height="26" fill="#a8d5b5"/>
+            <rect x="30" y="166" width="26" height="26" fill="#e8c9a0"/><rect x="56" y="166" width="26" height="26" fill="#e8a0a0"/><rect x="82" y="166" width="26" height="26" fill="#a8d5b5"/><rect x="108" y="166" width="26" height="26" fill="#a9c5e8"/>
+          </g>
+          <text class="aps" x="30" y="212">[B, 3, 256, 256]</text>
+          <text class="aps" x="30" y="230">3 = 红绿蓝三个颜色通道</text>
+          <path class="arr" d="M140 140 H190"/>
+
+          <rect class="box" x="195" y="95" width="240" height="90" rx="10"/>
+          <text class="apt" x="315" y="120" text-anchor="middle">img_merger</text>
+          <text class="aps" x="315" y="142" text-anchor="middle">Conv2d 3→128, k=7, p=3</text>
+          <text class="aps" x="315" y="162" text-anchor="middle">+ GELU</text>
+          <text class="aps" x="315" y="178" text-anchor="middle">用 7×7 大窗口看周围纹理</text>
+          <path class="arr" d="M440 140 H480"/>
+
+          <text class="apt" x="485" y="80">img_feat</text>
+          <g class="feat">
+            <rect x="485" y="88" width="26" height="26"/><rect x="511" y="88" width="26" height="26"/><rect x="537" y="88" width="26" height="26"/><rect x="563" y="88" width="26" height="26"/>
+            <rect x="485" y="114" width="26" height="26"/><rect x="511" y="114" width="26" height="26"/><rect x="537" y="114" width="26" height="26"/><rect x="563" y="114" width="26" height="26"/>
+            <rect x="485" y="140" width="26" height="26"/><rect x="511" y="140" width="26" height="26"/><rect x="537" y="140" width="26" height="26"/><rect x="563" y="140" width="26" height="26"/>
+            <rect x="485" y="166" width="26" height="26"/><rect x="511" y="166" width="26" height="26"/><rect x="537" y="166" width="26" height="26"/><rect x="563" y="166" width="26" height="26"/>
+          </g>
+          <text class="aps" x="485" y="212">[B, 128, 256, 256]</text>
+          <text class="aps" x="485" y="230">形状已和几何特征一样</text>
+
+          <text class="apt" x="30" y="270">backbone 共享特征</text>
+          <g class="geo">
+            <rect x="30" y="278" width="26" height="26"/><rect x="56" y="278" width="26" height="26"/><rect x="82" y="278" width="26" height="26"/><rect x="108" y="278" width="26" height="26"/>
+            <rect x="30" y="304" width="26" height="26"/><rect x="56" y="304" width="26" height="26"/><rect x="82" y="304" width="26" height="26"/><rect x="108" y="304" width="26" height="26"/>
+            <rect x="30" y="330" width="26" height="26"/><rect x="56" y="330" width="26" height="26"/><rect x="82" y="330" width="26" height="26"/><rect x="108" y="330" width="26" height="26"/>
+            <rect x="30" y="356" width="26" height="26"/><rect x="56" y="356" width="26" height="26"/><rect x="82" y="356" width="26" height="26"/><rect x="108" y="356" width="26" height="26"/>
+          </g>
+          <text class="aps" x="30" y="402">[B, 128, 256, 256]</text>
+          <path class="arr" d="M140 330 H190"/>
+          <rect class="box" x="195" y="305" width="240" height="50" rx="10"/>
+          <text class="apt" x="315" y="336" text-anchor="middle">.detach()：复制数值，切断梯度</text>
+          <path class="arr" d="M440 330 H480"/>
+
+          <text class="apt" x="485" y="270">geom_context</text>
+          <g class="geo">
+            <rect x="485" y="278" width="26" height="26"/><rect x="511" y="278" width="26" height="26"/><rect x="537" y="278" width="26" height="26"/><rect x="563" y="278" width="26" height="26"/>
+            <rect x="485" y="304" width="26" height="26"/><rect x="511" y="304" width="26" height="26"/><rect x="537" y="304" width="26" height="26"/><rect x="563" y="304" width="26" height="26"/>
+            <rect x="485" y="330" width="26" height="26"/><rect x="511" y="330" width="26" height="26"/><rect x="537" y="330" width="26" height="26"/><rect x="563" y="330" width="26" height="26"/>
+            <rect x="485" y="356" width="26" height="26"/><rect x="511" y="356" width="26" height="26"/><rect x="537" y="356" width="26" height="26"/><rect x="563" y="356" width="26" height="26"/>
+          </g>
+          <text class="aps" x="485" y="402">[B, 128, 256, 256]</text>
+
+          <path class="arr" d="M589 140 H630 V235"/>
+          <path class="arr" d="M589 330 H630 V235"/>
+          <circle class="plus" cx="630" cy="235" r="18"/>
+          <text class="apb" x="630" y="242" text-anchor="middle">+</text>
+          <text class="aps" x="630" y="285" text-anchor="middle">逐格相加</text>
+
+          <path class="arr" d="M650 235 H690"/>
+          <rect class="box" x="695" y="200" width="130" height="70" rx="10"/>
+          <text class="apt" x="760" y="228" text-anchor="middle">sh_head</text>
+          <text class="aps" x="760" y="250" text-anchor="middle">Conv 128→9, k=3</text>
+          <path class="arr" d="M825 235 H850"/>
+
+          <text class="apt" x="855" y="200">sh_logits</text>
+          <g class="feat">
+            <rect x="855" y="208" width="22" height="22"/><rect x="877" y="208" width="22" height="22"/><rect x="899" y="208" width="22" height="22"/>
+            <rect x="855" y="230" width="22" height="22"/><rect x="877" y="230" width="22" height="22"/><rect x="899" y="230" width="22" height="22"/>
+            <rect x="855" y="252" width="22" height="22"/><rect x="877" y="252" width="22" height="22"/><rect x="899" y="252" width="22" height="22"/>
+          </g>
+          <text class="aps" x="855" y="295">9 个球谐系数</text>
+
+          <rect x="30" y="420" width="900" height="62" rx="10" fill="#f6f8fc" stroke="#dfe5ee"/>
+          <text class="apt" x="48" y="448">相加后每个格子既知道"这里是什么几何"，又知道"真实图里这里是什么颜色"</text>
+          <text class="aps" x="48" y="470">α 默认 1.0，就是直接相加；RGB 若和特征图尺寸不同，会先被缩放到一样大</text>
+        </svg>
+        <figcaption><strong>RGB 不是直接拿来当颜色贴上去。</strong>它先经过 <code>img_merger</code>（7×7 卷积 + GELU）从 3 通道变成 128 通道，Shape 和几何特征对齐后逐格相加，再由 <code>sh_head</code> 输出 9 个 SH 系数。这样颜色分支既看得见真实纹理，又知道每个像素对应哪一颗高斯。</figcaption>
+      </figure>
+
+      <div class="table-wrap"><table>
+        <thead><tr><th>步骤</th><th>形状变化</th><th>在干什么</th></tr></thead>
+        <tbody>
+          <tr><th>① 对齐尺寸</th><td class="mono">[B,3,H,W] → [B,3,256,256]</td><td>如果 RGB 和特征图大小不同，先 bilinear 缩放，保证能逐格相加</td></tr>
+          <tr><th>② img_merger</th><td class="mono">3 → 128 通道</td><td>7×7 大卷积看周围纹理，把颜色扩展成和几何特征一样宽</td></tr>
+          <tr><th>③ 逐格相加</th><td class="mono">128 + 128 → 128</td><td>同一个格子上，"这里的几何"和"真实图里的颜色"合到一起</td></tr>
+          <tr><th>④ sh_head</th><td class="mono">128 → 9 通道</td><td>每个格子输出 9 个数，即 9 个球谐颜色系数</td></tr>
+        </tbody>
+      </table></div>
+
+      <h4>然后讲 detach：颜色训练不许改几何</h4>
+      <p>上面那份共享特征 <code>shared_features</code> 被两个头同时使用：几何头用它算深度、尺度、旋转，颜色头也用它决定颜色。如果颜色分支的梯度顺着这条特征一路回传，<strong>RGB reconstruction loss 就会改动 backbone 的几何特征，把深度、尺度带歪</strong>——几何本来靠 VGGT 伪深度监督学，颜色一插手就乱了。</p>
+      <p>所以颜色分支在读它之前先 <code>detach()</code>：<strong>复制一份数值拿来用，但不让梯度往回走</strong>。颜色头依然"看得见"几何特征，却不能反过来修改它。这就是标题那句"可以读几何，但不许颜色梯度改几何"的意思。</p>
+      <pre class="code-block"><span class="c"># GeometryHead + AppearanceHead（官方）</span>
+geom_params = self.param_head(shared_features)          <span class="c"># [B,8,256,256]</span>
+depth       = self.depth_refine(shared_features)        <span class="c"># [B,1,256,256]</span>
+
+geom_context = shared_features.detach()                <span class="c"># 复制数值，切断梯度</span>
+img_feat = self.img_merger(images)                      <span class="c"># [B,128,256,256] 原始 RGB 变特征</span>
+sh_logits = self.sh_head(geom_context + img_feat)       <span class="c"># [B,9,256,256]</span></pre>
+    </div>
+
+    <div class="step" id="step-activate">
+      <h3>原始 logits 变成合法 Gaussian 参数</h3>
+      <p><strong>先说 logits 是什么。</strong>它就是网络最后一层卷积吐出来的<strong>原始数字</strong>，还没经过任何加工：可以是负数、可以很大、可以任意取值。训练时网络只管调这些数让 loss 变小，并不保证它们符合物理意义。这个词来自分类任务——sigmoid / softmax 之前的那个原始分数就叫 logits，中文常叫"原始输出"或"未归一化分数"。</p>
+      <p><strong>为什么不能直接用？</strong>因为高斯参数有硬性要求，而 logits 全都不满足：</p>
+      <div class="table-wrap"><table>
+        <thead><tr><th>参数</th><th>物理要求</th><th>logits 直接能用吗</th><th>怎么"掰"过来</th></tr></thead>
+        <tbody>
+          <tr><th>opacity 透明度</th><td>必须在 0～1</td><td>不行，可能是 5 或 −3</td><td><code>sigmoid(raw)</code> 压到 0～1</td></tr>
+          <tr><th>scale 半径</th><td>必须大于 0</td><td>不行，可能是负数</td><td><code>softplus(raw)</code> 保证为正</td></tr>
+          <tr><th>rotation 旋转</th><td>四元数长度必须为 1</td><td>不行，随便 4 个数长度不一定为 1</td><td>除以长度归一化</td></tr>
+          <tr><th>depth 深度</th><td>要落在合理范围</td><td>不行，可能超出很多</td><td><code>0.5 + 7.5×sigmoid(raw)</code></td></tr>
+          <tr><th>SH 颜色</th><td>高阶系数要压小</td><td>不行，原始值可能过大</td><td>乘一个 mask 压小</td></tr>
+        </tbody>
+      </table></div>
+      <div class="callout green"><strong>一句话：</strong>logits = 网络随便吐的原始数字；这一节 = 给这些数字套上物理规则的"整形手术"，整形完才能拿去渲染。下面是具体的式子：</div>
+      <div class="formula">rot = raw4 / (||raw4||₂ + ε) &nbsp; <span class="small">单位四元数</span><br>scale = clamp(softplus(raw3) × 0.01, 1e−7, 10)<br>opacity = sigmoid(raw1)<br>depth = 0.5 + 7.5 × sigmoid(depth_logit)<br>SH = sh_logits × mask；mask = [1,1,1,0.025×6]</div>
+      <div class="io">
+        <div><b>rot 4 维</b>四元数，归一化后表示旋转</div>
+        <div><b>scale 3 维</b>三个轴半径，必须为正</div>
+        <div><b>opacity 1 维</b>0–1 不透明度</div>
+        <div><b>depth 1 维</b>当前 LingBot 限在 <code>0.5–8.0m</code></div>
+      </div>
+      <div class="callout warn"><strong>为什么 depth 有下界？</strong>官方写法是 <code>8·sigmoid(logit)</code>，可以接近 0；LingBot 当前改成 <code>0.5 + 7.5·sigmoid(logit)</code>，避免 Gaussian 贴到 rasterizer 近平面导致 render loss 梯度塌掉。</div>
+      <p>SH 的 mask 表示前 3 个系数（DC 和一级项）全保留，后 6 个高阶项乘 <code>0.025</code> 压小。之后把 9 个系数 pad 到 12，再 reshape 成 <code>[N,4,3]</code>；<code>colors = sigmoid(sh[...,0,:])</code> 取 DC 项作为可视颜色。</p>
+    </div>
+  </div>
+</section>
+
+<section class="section" id="heads">
+  <span class="section-label">03 / HEAD DETAIL</span>
+  <h2>三个 head 对照：谁负责几何，谁负责颜色，谁负责深度</h2>
+  <div class="grid2">
+    <div class="card soft">
+      <h3><span class="pill g">Geometry</span> 8 通道</h3>
+      <p><code>rot(4) + scale(3) + opacity(1)</code>。决定 Gaussian 椭球“在哪里、多大、朝哪、透不透”。</p>
+      <p>这一支只看 shared features，不看 RGB。这样 RGB loss 不会直接改写几何。</p>
+    </div>
+    <div class="card soft">
+      <h3><span class="pill o">Depth</span> 1 通道</h3>
+      <p>一个小 CNN 从 shared features 回归深度图。深度与相机内参一起把 2D 像素反投影成 3D 中心 <code>μ</code>。</p>
+      <p>它同时进入 Gaussian depth loss（对 VGGT pseudo depth）。</p>
+    </div>
+    <div class="card soft">
+      <h3><span class="pill p">Appearance</span> 9 通道</h3>
+      <p>预测 9 个 SH 系数。用主视角 RGB 做 image fusion，让 Gaussian 知道真实纹理。</p>
+      <p>几何上下文被 <code>detach()</code>，所以颜色分支不能反向污染几何。</p>
+    </div>
+    <div class="card soft">
+      <h3><span class="pill b">Concat</span> 17 通道</h3>
+      <p><code>gaussian_params = cat(geom8, sh9)</code>。深度单独返回。</p>
+      <p>最终每个 256×256 像素位置都拥有一套完整 Gaussian 属性。</p>
+    </div>
+  </div>
+</section>
+
+<section class="section" id="assemble">
+  <span class="section-label">04 / ASSEMBLY</span>
+  <h2>从 256×256 特征图到 Gaussian 参数 <code>μ, Σ, α, SH</code></h2>
+  <p>每个输出像素 <code>(u,v)</code> 对应一个 Gaussian。最后一步是把 head 的原始输出整理成 rasterizer 需要的参数。</p>
+
+  <h3>① 中心 μ：深度 + 相机内参 → 世界坐标</h3>
+  <div class="formula">z = depth(u,v)<br>x_cam = (u − cx) · z / fx<br>y_cam = (v − cy) · z / fy<br>xyz_cam = [x_cam, y_cam, z]<br>μ = cam_to_world · xyz_cam + camera_translation</div>
+  <p>所以 <code>μ</code> 不是 head 直接吐出的 3 个数，而是由<strong>深度图 + 相机 K/T</strong>反投影得到。这样 Gaussian 天然落在主视角相机视线上的合理 3D 位置。</p>
+
+  <h3>② 协方差 Σ：旋转四元数 + 三个尺度</h3>
+  <div class="formula">R = quaternion_to_matrix(rot)<br>S = diag(scale)<br>Σ = R S Sᵀ Rᵀ</div>
+  <p>代码里通常不显式展开 3×3 矩阵，而是把 <code>rot(4)</code> 和 <code>scale(3)</code> 分开传给 rasterizer，由渲染端合成协方差。</p>
+
+  <h3>③ 透明度 α 与颜色 SH</h3>
+  <p><code>α = sigmoid(raw_opacity)</code>；SH 经 mask、pad 到 12 系数后变成 <code>[N,4,3]</code>。渲染时按当前观察方向评估球谐函数，得到该 Gaussian 在该视角下的 RGB。</p>
+
+  <div class="table-wrap"><table>
+    <thead><tr><th>最终字段</th><th>形状</th><th>来源</th><th>含义</th></tr></thead>
+    <tbody>
+      <tr><th>means / μ</th><td class="mono">[B,65536,3]</td><td>depth + K/T 反投影</td><td>世界坐标中心</td></tr>
+      <tr><th>scales</th><td class="mono">[B,65536,3]</td><td>softplus(scale)×0.01</td><td>椭球三轴半径</td></tr>
+      <tr><th>rotations</th><td class="mono">[B,65536,4]</td><td>归一化四元数</td><td>椭球朝向</td></tr>
+      <tr><th>opacity</th><td class="mono">[B,65536,1]</td><td>sigmoid</td><td>不透明度</td></tr>
+      <tr><th>sh</th><td class="mono">[B,65536,4,3]</td><td>9→12 pad</td><td>视角相关颜色</td></tr>
+      <tr><th>depth_map</th><td class="mono">[B,1,256,256]</td><td>depth_refine</td><td>反投影用，也进 loss</td></tr>
+    </tbody>
+  </table></div>
+  <div class="callout green"><strong>最终一句话：</strong>decoder 的输出不是一个 256×256 的 RGB 图像，而是 <strong>65536 个 3D 高斯椭球</strong>。训练时把它们按各视角 K/T 渲染，和真实多视角 RGB 做 reconstruction loss。</div>
+</section>
+
+<section class="section" id="boundary">
+  <span class="section-label">05 / BOUNDARY</span>
+  <h2>官方 GaussianDream 与当前 LingBot 的边界</h2>
+  <div class="grid2">
+    <div class="card">
+      <h3>官方代码里还有</h3>
+      <ul>
+        <li><code>FutureDepthHead</code>：未来深度辅助</li>
+        <li><code>VelocityGaussianHead</code>：未来 Gaussian 速度场</li>
+        <li>future token / horizon embedding / motion slots</li>
+      </ul>
+      <p>这些属于 paper 里的 future Gaussian 分支。</p>
+    </div>
+    <div class="card">
+      <h3>当前 LingBot 只保留</h3>
+      <ul>
+        <li><code>input_proj</code>：2560→2048 接口层</li>
+        <li><code>SharedGaussianBackbone</code></li>
+        <li><code>GeometryHead</code> + <code>AppearanceHead</code></li>
+        <li>depth 下界 <code>0.5m</code> 的物理修正</li>
+      </ul>
+      <p>所以本页讲的是 <strong>static decoder</strong>，不是完整 future 分支。</p>
+    </div>
+  </div>
+  <div class="callout warn"><strong>推理边界：</strong>这条 decoder/render 路径主要用于训练期的 3D 辅助监督。推理时动作分支正常输出动作，不走 Gaussian 渲染，因此不会给在线控制增加渲染延迟。</div>
+</section>
+
+<section class="section" id="source">
+  <span class="section-label">06 / SOURCE</span>
+  <h2>源码位置</h2>
+  <ul>
+    <li>官方 PyTorch decoder：<code>Papers/GaussianDream/code/src/gaussiandream/models_pytorch/decoder.py</code>
+      <ul><li><code>_UpsampleBlock</code> / <code>_FeatureFusionBlock</code> / <code>SharedGaussianBackbone</code></li><li><code>GeometryHead</code> / <code>AppearanceHead</code> / <code>StaticGaussianHead</code></li></ul>
+    </li>
+    <li>LingBot 适配层：<code>lingbotvla/models/vla/geometry/gaussian_decoder.py</code>
+      <ul><li><code>GaussianParameterDecoder.norm</code> + <code>input_proj</code> + 官方 static decoder</li></ul>
+    </li>
+    <li>架构总图：<code>arch_reference_source_gaussiandream_plan.html</code> 中 <code>gd_gauss</code> / <code>gd_proj</code> / <code>gd_render</code> 节点。</li>
+  </ul>
+  <p class="small">页面中的数字来自上述代码与当前 RoboTwin 配置；没有加载 checkpoint，也没有读取真实权重数值。</p>
+</section>
+
+</main>
+</div>
+<div class="footer">GaussianDream Decoder 解析 · 单文件离线笔记</div>
+</div>
+
+<script>
+'use strict';
+const sections = Array.from(document.querySelectorAll('main section[id], main div.hero[id]'));
+const links = Array.from(document.querySelectorAll('.toc a'));
+let frame = 0;
+function updateNav(){
+  const threshold = Math.min(180, innerHeight * 0.25);
+  let active = sections[0];
+  for (const s of sections){ if (s.getBoundingClientRect().top <= threshold) active = s; else break; }
+  links.forEach(a => a.classList.toggle('active', a.getAttribute('href') === '#' + active.id));
+}
+function queueNav(){ if (frame) return; frame = requestAnimationFrame(() => { frame = 0; updateNav(); }); }
+window.addEventListener('scroll', queueNav, {passive:true});
+window.addEventListener('resize', queueNav);
+
+function jump(id){ const el = document.getElementById(id); if (el) el.scrollIntoView({behavior:'smooth', block:'start'}); }
+document.querySelectorAll('[data-jump]').forEach(el => el.addEventListener('click', () => jump(el.dataset.jump)));
+
+const codeBtn = document.getElementById('toggle-code');
+let codeVisible = true;
+codeBtn.addEventListener('click', () => {
+  codeVisible = !codeVisible;
+  document.querySelectorAll('.code-block').forEach(p => { p.style.display = codeVisible ? '' : 'none'; });
+  codeBtn.textContent = codeVisible ? '隐藏代码' : '显示代码';
+  codeBtn.classList.toggle('on', !codeVisible);
+});
+updateNav();
+</script>
+</body>
+</html>
